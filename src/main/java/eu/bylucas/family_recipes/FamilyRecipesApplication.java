@@ -6,8 +6,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 @SpringBootApplication
 public class FamilyRecipesApplication {
 
-	public static void main(String[] args) {
-		SpringApplication.run(FamilyRecipesApplication.class, args);
-	}
-
+  public static void main(String[] args) {
+    SpringApplication.run(FamilyRecipesApplication.class, args);
+  }
 }

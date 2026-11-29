@@ -40,7 +40,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    command: ["mvn", "test", "-B"]
+    # verify = unit tests (Surefire, *Test) + integration tests (Failsafe, *IT)
+    command: ["mvn", "verify", "-B"]
     profiles: ["test"]
 
 volumes:
