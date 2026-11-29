@@ -1,0 +1,17 @@
+services:
+  db:
+    profiles: ["local"]
+  family-api:
+    container_name: family-api
+    depends_on: !reset
+    extra_hosts:
+      - "host.docker.internal=host-gateway"
+    ports: !override
+      - "127.0.0.1:3006:8080"
+
+networks:
+  default:
+    name: family
+    ipam:
+      config:
+        - subnet: "172.30.0.0/24"

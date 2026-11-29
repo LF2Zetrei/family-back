@@ -1,0 +1,21 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    uses: LF2Zetrei/infra-github-actions/.github/workflows/reusable-deploy.yml@main
+    with:
+      project_name: family-back
+      project_type: docker
+      remote_path: /home/lucas/apps/family-back
+      compose_files: docker-compose.yaml docker-compose.prod.yaml
+      test_service: tests
+      health_url: http://127.0.0.1:3006/actuator/health
+    secrets:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
