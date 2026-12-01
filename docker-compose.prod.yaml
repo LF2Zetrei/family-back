@@ -2,6 +2,10 @@ services:
   db:
     profiles: ["local"]
   family-api:
+    # Prod never builds: it runs the image pushed to ghcr by the CI.
+    # IMAGE_TAG = commit sha, given by the deploy. Missing -> compose stops with this error.
+    image: ghcr.io/lf2zetrei/family-back:${IMAGE_TAG:?IMAGE_TAG must be set to the commit sha}
+    build: !reset null
     container_name: family-api
     depends_on: !reset
     extra_hosts:
