@@ -4,37 +4,69 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sha:
+        description: "Rollback: full commit sha of an image already on ghcr. Empty = build and deploy the selected branch."
+        required: false
+        type: string
+        default: ""
+
+# Never two deploys at the same time: a push during a rollback waits for it.
+concurrency:
+  group: deploy-family-back
+  cancel-in-progress: false
 
 jobs:
   build:
-    name: Build & Push Docker image
+    name: Build & push (or check the rollback image)
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     outputs:
-      image: ${{ steps.image.outputs.image }}
+      tag: ${{ steps.image.outputs.tag }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with: 
-          persist-credentials: false
-
-      - name: Normalize GHCR image names
+      # The sha comes from a user input: it goes through env (never pasted
+      # into the script) and must be a full sha, because images are tagged
+      # with the full github.sha.
+      - name: Choose the image tag
         id: image
         shell: bash
+        env:
+          ROLLBACK_SHA: ${{ inputs.sha }}
         run: |
-          repository="${GITHUB_REPOSITORY,,}"
-          image="ghcr.io/${repository}:${GITHUB_SHA}"
-          echo "image=${image}" >> "$GITHUB_OUTPUT"
+          tag="${ROLLBACK_SHA:-$GITHUB_SHA}"
+          if [[ ! "$tag" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::'$tag' is not a full 40-character commit sha"
+            exit 1
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:${tag}" >> "$GITHUB_OUTPUT"
+
       - name: Log in to GHCR
-        uses: docker/login-action@v4
-        with: 
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Rollback: nothing to build, but fail here (before touching the VPS)
+      # if no image exists for this sha.
+      - name: Rollback - check the image exists on ghcr
+        if: ${{ inputs.sha }}
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: docker manifest inspect "$IMAGE" > /dev/null
+
+      - name: Checkout
+        if: ${{ !inputs.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Build and push
-        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
+        if: ${{ !inputs.sha }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true
@@ -54,9 +86,10 @@ jobs:
       remote_path: /home/lucas/apps/family-back
       compose_files: docker-compose.yaml docker-compose.prod.yaml
       health_url: http://127.0.0.1:3006/actuator/health
-      # Same sha as the tag pushed by the build job.
-      image_tag: ${{ github.sha }}
+      # The pushed sha, or the rollback sha.
+      image_tag: ${{ needs.build.outputs.tag }}
     secrets:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       VPS_USER: ${{ secrets.VPS_USER }}
       VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}

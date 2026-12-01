@@ -29,6 +29,12 @@ services:
       db:
         condition: service_healthy
     restart: unless-stopped
+    # Max RAM for the container (dev and prod, so an OOM shows up locally first).
+    # Above it, the kernel kills the container and Docker restarts it.
+    deploy:
+      resources:
+        limits:
+          memory: 768M
 
   tests:
     # Built on the "builder" stage: it has Maven + sources, the final image doesn't.

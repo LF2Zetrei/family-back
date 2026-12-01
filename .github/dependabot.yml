@@ -1,0 +1,8 @@
+# Pinned shas don't update themselves: once a week, Dependabot opens a PR
+# that bumps the sha AND the "# vX.Y.Z" comment of each action.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
