@@ -42,14 +42,20 @@ jobs:
 
   deploy:
     needs: build
+    # contents: checkout in the reusable workflow.
+    # packages: the VPS pulls the private image from ghcr with this run's token.
+    permissions:
+      contents: read
+      packages: read
     uses: LF2Zetrei/infra-github-actions/.github/workflows/reusable-deploy.yml@main
     with:
       project_name: family-back
       project_type: docker
       remote_path: /home/lucas/apps/family-back
       compose_files: docker-compose.yaml docker-compose.prod.yaml
-      test_service: tests
       health_url: http://127.0.0.1:3006/actuator/health
+      # Same sha as the tag pushed by the build job.
+      image_tag: ${{ github.sha }}
     secrets:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       VPS_USER: ${{ secrets.VPS_USER }}
