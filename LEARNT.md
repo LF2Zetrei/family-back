@@ -83,5 +83,108 @@ After=docker.service
 
 On push to main, deploy.yml calls a reusable workflow (`uses: .../reusable-deploy.yml@main`) with the parameters of the project: the compose files to stack (`docker-compose.yaml docker-compose.prod.yaml`), the test service to run before deploying (`tests`), and the health URL (`/actuator/health` on 127.0.0.1:3006) to check that the new version really started.
 
+## Images on ghcr + rollback
+
+Now the CI builds the docker image, tags it with the full commit sha and pushes and pushes it on ghcr (`ghcr.io/lf2zetrei/family-back:<sha>`). The VPS doesn't build anymore: it pulls the image and runs it (`IMAGE_TAG` in the prod compose, `${IMAGE_TAG:?msg}` stopsthe compose if it's missing).
+- A sha tag never moves, unlike `latest`: one image = one commit. To roll back, I redeploy an old sha (Actions → Deploy → Run workflow → full sha), no rebuild.
+- The CI logs in to ghcr with `GITHUB_TOKEN` (no secret to create). The job needs `permissions: packages: write` (push) or `read` (pull).
+- A step output is only visible in its job: to use it in another job, it must also be declared in the job's `outputs`.
+- A job that calls a reusable workflow (`uses:`) can't have `env:`, values go through `with:`.
+- A user input (the rollback sha) goes through `env:` and is validated, never pasted directly into a script.
+
+## Hardening
+
+- **Non-root container**: `USER 10001` in the Dockerfile. If the app is hacked, the attacker is not root in the container.
+- **Memory limit**: `deploy.resources.limits.memory` in compose. The JVM only gives 25% of it to the heap by default → `-XX:MaxRAMPercentage=70`.
+- **Pin actions to a commit sha** (`uses: action@<sha> # v1.2.3`): a tag can be moved to other code, a sha can't. Dependabot opens PRs to update them.
+- **Known host key in a secret** (`VPS_KNOWN_HOSTS`) instead of `ssh-keyscan`, which trusts whatever key the server announces at scan time (man-in-the-middle). Hashed lines (`|1|...`) only match if `VPS_HOST` is the exact name/IP that was hashed.
+- **Ruleset on main**: PR required + CI checks must pass on an up-to-date branch, so the deploy doesn't need to rerun the tests.
+
+## Flyway
+
+Dependencie to manage database. It need the source, password and name. We can create a migration by adding a file name "V<X>__action_on_db.sql".
+
+## PSQL
+
+- `gen_random_uuid()` exists natively since psql 13, no need for the uuid-ossp extension.
+- The table is "users" and not "user" because user is a reserved word in psql.
+- No `IF NOT EXISTS` in a migration : if the table is already there, something is wrong and I want Flyway to crash.
+- UNIQUE stops the insert if the value is already in the table. But it sees `Lucas@mail.com` and `lucas@mail.com` as different -> extension `citext` = text that ignores upper/lower case. With `email citext UNIQUE` the second one is refused.
+- CHECK = a rule checked by the db itself. `CHECK (length(trim(name)) > 0)` refuses an empty name or only spaces. For 2 conditions : `BETWEEN 1 AND 254` or `AND`.
+- TIMESTAMPTZ = an absolute moment (UTC). TIMESTAMP has no timezone, so the value depends on the server/JVM that wrote it.
+- `NOW()` (same as `CURRENT_TIMESTAMP`) gives the current date. As a DEFAULT, it only works at the INSERT, it doesn't update `updated_at` on an UPDATE.
+- Once a migration is applied, I don't touch it anymore (Flyway checks its checksum). A fix = a new V2 file.
+
+## Entity
+
+- `ddl-auto=validate` : Hibernate compares my entity with the table at startup and doesn't start if they don't match. So for citext I need `columnDefinition = "citext"`.
+- `@GeneratedValue` on a UUID is enough. IDENTITY is for auto-increment numbers.
+- java.time instead of java.sql : `LocalDate` for a DATE (birthday, no hour), `Instant` for a TIMESTAMPTZ.
+- Hibernate sends ALL the columns in the INSERT, even null ones -> the db DEFAULT is not used and NOT NULL crashes. So :
+    - `@CreationTimestamp` + `updatable = false` on createdAt (set once, never changed)
+    - `@UpdateTimestamp` on updatedAt (set at insert and at every update, so NO updatable = false here)
+- No `@Data` on an entity : its toString prints everything, so the password hash would go in the logs. I use `@Getter` `@Setter` and `@ToString` with `@ToString.Exclude` on passwordHash.
+- camelCase in Java (`createdAt`), Lombok makes `getCreatedAt()` from it. `@Column(name = "created_at")` makes the link with the db.
+- Validation : the entity refuses before the db, so I get a clear message instead of a SQL error.
+    - `@NotBlank` = not null, not empty, not only spaces (no need for @NotNull + @NotEmpty). We can add a message with `message = "..."`.
+    - `@Email` checks the mail format.
+    - `@Size(max = 254)` to match the db CHECK. `@Column(length = 100)` only describes the column, it checks nothing.
+- The password regex doesn't go in the entity : the entity stores the hash (with `$ . /`), the regex would refuse every hash. It goes on the object that receives the plain password (DTO).
 
 
+## Swagger / OpenAPI
+
+- springdoc = the lib that reads my controllers and generates the OpenAPI spec (`/v3/api-docs`) + the Swagger UI (`/swagger-ui.html`). springdoc 3.x for Spring Boot 4 (2.x is for Boot 3).
+- An `OpenAPI` bean for the title/version + a `bearerAuth` security scheme -> Swagger shows an "Authorize" button where I paste my access token.
+- Disabled in prod (`springdoc.api-docs.enabled=false`, `springdoc.swagger-ui.enabled=false`): the map of my API is not public.
+- Its paths must be in `permitAll()`, all of them: `/swagger-ui.html` alone gives a blank page because its JS/CSS under `/swagger-ui/**` get a 401.
+
+## @ConfigurationProperties
+
+- Instead of `@Value("${...}")` everywhere: a `record` with `@ConfigurationProperties(prefix = "jwt")` -> Spring fills it with every `jwt.*` key.
+- `jwt.access-token-ttl` in the properties = `accessTokenTtl` in Java (a `-` is not valid in a Java name).
+- `Duration` instead of an int of ms: `15m`, `30d` are understood. A bare number = milliseconds. (2592000000 doesn't even fit in an int.)
+- `@Validated` + `@NotBlank`/`@NotNull` -> the app refuses to start if a value is missing, with a clear message.
+- It needs `@ConfigurationPropertiesScan` on the main class, otherwise Spring ignores the record.
+
+## JWT with the Spring resource server
+
+- My old snippet (jjwt 0.11) was outdated and from another lib than the one in my pom. One JWT lib only.
+- I use the OAuth2 resource server of Spring Security: Spring already has the filter that reads `Authorization: Bearer`, validates the token and fills the SecurityContext -> no custom filter to write (that's where the security bugs usually are).
+- `JwtConfig` = a factory with 3 beans: the `SecretKey`, the `JwtEncoder` (to sign), the `JwtDecoder` (Spring uses it alone to check incoming tokens).
+- The secret is random and Base64-encoded (`openssl rand -base64 32`), decoded with `Base64.getDecoder()`, never `getBytes()` on a sentence. HS256 needs at least 32 bytes.
+- The decoder is locked on HS256 (`macAlgorithm`) and checks `exp` + `iss` with `JwtValidators.createDefaultWithIssuer(...)`.
+- Claims of my access token:
+    - `sub` = user id, not the email (the email can change)
+    - `jti` = a random UUID, so a token can be blacklisted at logout
+    - `iss`, `iat`, `exp`, with one `Instant now` computed once
+- `JwsHeader.with(MacAlgorithm.HS256)` is mandatory with a secret key, otherwise Nimbus looks for an RSA key ("Failed to select a JWK signing key").
+- `encode(...)` returns a `Jwt` object -> `.getTokenValue()` to get the String.
+
+## Java things I mixed up
+
+- A service injects the bean (`JwtEncoder`), never the `@Configuration` that makes it.
+- In a `@Configuration`, a dependency can be a parameter of the `@Bean` method -> no `@Autowired` field.
+- An annotation (`@GeneratedValue`) is an instruction for JPA on a field, not a value I can pass to a method.
+- `get...` methods read a value, they don't set it.
+- `setJwtValidator(...)` returns `void`: I can't `return` it -> create, configure, then return.
+- Two objects can't be added with `+` (only numbers and Strings).
+
+## SecurityConfig
+
+- One `SecurityFilterChain` bean: CSRF disabled (the token is in a header the front adds itself, not a cookie the browser sends alone), sessions STATELESS, then the routes.
+- Paths always start with `/`.
+- `permitAll()` for: `/api/auth/**` (no token needed to get a token), Swagger, `/actuator/health` (the CD checks it, a 401 there = failed deploy + rollback). Not `/actuator/**`: some endpoints show my config.
+- `anyRequest().authenticated()` last: Spring takes the first rule that matches.
+- Security runs before the routing: an unknown URL without token gives 401, not 404.
+- "Using generated security password" in the logs = my SecurityConfig is not loaded.
+
+## Debugging tips
+
+- `cannot find symbol` at `[17,6]` = line 17, column 6 -> usually a missing import.
+- `cannot be applied to given types` = the method exists but not with these arguments.
+- A lot of `cannot find symbol` on getters = Lombok cascade: fix the real error first, the getters come back.
+- Maven compiles incrementally and can say BUILD SUCCESS on old classes -> `./mvnw clean compile` when it looks weird.
+- `docker compose up` reuses the old image -> `docker compose up -d --build` after every code change. "Found 0 JPA repository" + "No migrations found" = old image.
+- `./mvnw spring-boot:run` doesn't read `.env` (only compose does), and without a profile `application-dev.properties` is ignored.
+- "Request header is too large" = too many cookies for `localhost` in the browser -> private window or `127.0.0.1`.
