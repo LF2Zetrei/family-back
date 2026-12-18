@@ -179,6 +179,19 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - Security runs before the routing: an unknown URL without token gives 401, not 404.
 - "Using generated security password" in the logs = my SecurityConfig is not loaded.
 
+## Records for the DTOs
+
+- A DTO only carries data -> `record` instead of a class with Lombok.
+- `public record LoginRequest(@NotBlank String email, @NotBlank String password) {}`: the components are parameters -> commas, no `;`.
+- The validation annotations go directly on the components, `@Valid` still works. Jackson builds the record with its constructor.
+- No Lombok at all in a record:
+    - `@Getter` useless, `@AllArgsConstructor` = the canonical constructor already exists.
+    - `@Setter` / `@NoArgsConstructor` impossible: the fields are `final` (immutable).
+- Accessors are `email()`, not `getEmail()` -> every `getXxx()` on a DTO breaks. The entities stay classes with `@Getter` (JPA needs a no-args constructor and setters).
+- No default value on a field (`tokenType = "Bearer"`) -> an extra constructor that delegates to the canonical one, first line: `this(accessToken, email, refreshToken, "Bearer");`.
+- Java has no named arguments: `this(tokenType = "Bearer")` doesn't exist, the arguments are positional.
+- An extra constructor can't assign `this.x = ...` itself, and `this(x)` with the same signature calls itself (recursive).
+
 ## Debugging tips
 
 - `cannot find symbol` at `[17,6]` = line 17, column 6 -> usually a missing import.

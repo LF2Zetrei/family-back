@@ -56,8 +56,8 @@ public class UserServiceImpl implements UserService {
   public UserProfileResponse updateUserById(UUID id, UpdateUserRequest updateUserRequest) {
     UserEntity user = getUserOrThrow(id);
 
-    if (updateUserRequest.getBirthday() != null) user.setBirthday(updateUserRequest.getBirthday());
-    if (updateUserRequest.getName() != null) user.setName(updateUserRequest.getName());
+    if (updateUserRequest.birthday() != null) user.setBirthday(updateUserRequest.birthday());
+    if (updateUserRequest.name() != null) user.setName(updateUserRequest.name());
     userRepository.save(user);
 
     return toResponse(user);
