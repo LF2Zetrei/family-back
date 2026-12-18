@@ -7,7 +7,7 @@ import jakarta.validation.constraints.Size;
 public record UpdatePasswordRequest(
     @NotBlank String currentPassword,
     @NotBlank
-        @Size(min = 8, max = 100, message = "Password must be at least 6 characters")
+        @Size(min = 8, max = 100, message = "Password must be at least 8 characters")
         @Pattern(
             regexp = "^(?=.*[A-Za-z])(?=.*\\d)(?=.*[@$!%*#?&])[A-Za-z\\d@$!%*#?&]{8,}$",
             message =

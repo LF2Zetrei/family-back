@@ -11,7 +11,7 @@ public record RegisterRequest(
         String name,
     @NotBlank(message = "Email is required") @Email(message = "Email should be valid") String email,
     @NotBlank(message = "Password is required")
-        @Size(min = 8, max = 100, message = "Password must be at least 6 characters")
+        @Size(min = 8, max = 100, message = "Password must be at least 8 characters")
         @Pattern(
             regexp = "^(?=.*[A-Za-z])(?=.*\\d)(?=.*[@$!%*#?&])[A-Za-z\\d@$!%*#?&]{8,}$",
             message =
