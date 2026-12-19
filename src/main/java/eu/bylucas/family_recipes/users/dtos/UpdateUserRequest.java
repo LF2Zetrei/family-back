@@ -1,9 +1,7 @@
 package eu.bylucas.family_recipes.users.dtos;
 
+import eu.bylucas.family_recipes.common.validation.ValidName;
 import jakarta.validation.constraints.Past;
-import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 
-public record UpdateUserRequest(
-    @Size(min = 3, max = 100, message = "Name should be between 3 and 100 characters") String name,
-    @Past LocalDate birthday) {}
+public record UpdateUserRequest(@ValidName String name, @Past LocalDate birthday) {}

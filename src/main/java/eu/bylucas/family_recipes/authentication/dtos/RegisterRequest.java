@@ -1,20 +1,9 @@
 package eu.bylucas.family_recipes.authentication.dtos;
 
-import jakarta.validation.constraints.Email;
+import eu.bylucas.family_recipes.common.validation.ValidEmail;
+import eu.bylucas.family_recipes.common.validation.ValidName;
+import eu.bylucas.family_recipes.common.validation.ValidPassword;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 
 public record RegisterRequest(
-    @NotBlank(message = "Name is required")
-        @Size(min = 2, max = 100, message = "Name should be between 2 and 100 characters")
-        String name,
-    @NotBlank(message = "Email is required") @Email(message = "Email should be valid") String email,
-    @NotBlank(message = "Password is required")
-        @Size(min = 8, max = 100, message = "Password must be at least 8 characters")
-        @Pattern(
-            regexp = "^(?=.*[A-Za-z])(?=.*\\d)(?=.*[@$!%*#?&])[A-Za-z\\d@$!%*#?&]{8,}$",
-            message =
-                "Password must contain at least one alphabetical character, one digit, one"
-                    + " special character, and be at least 8 characters long.")
-        String password) {}
+    @NotBlank @ValidName String name, @ValidEmail String email, @ValidPassword String password) {}

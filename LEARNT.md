@@ -192,6 +192,22 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - Java has no named arguments: `this(tokenType = "Bearer")` doesn't exist, the arguments are positional.
 - An extra constructor can't assign `this.x = ...` itself, and `this(x)` with the same signature calls itself (recursive).
 
+## My own validation annotations (common/validation)
+
+- Same rules everywhere -> one annotation that groups them: `@ValidPassword` = `@NotBlank` + `@Size` + `@Pattern`.
+- Shape: `public @interface ValidX`, the rules on top, `@Constraint(validatedBy = {})` (no Java code, only grouped rules), `@Target` (FIELD, PARAMETER, RECORD_COMPONENT), `@Retention(RUNTIME)`, and `message` / `groups` / `payload` (mandatory, copied as is).
+- `@ReportAsSingleViolation` -> only the message of my annotation is returned, the inner messages are ignored.
+- The form of the value and "is it mandatory" are two different things:
+    - `@Size` and `@Pattern` accept `null`, `@NotBlank` doesn't.
+    - `@ValidName` has no `@NotBlank`, otherwise `UpdateUserRequest` can't skip the name (partial update) -> `@NotBlank @ValidName` where the name is required.
+- `@ValidPassword` only on a NEW password. Login and `currentPassword` -> `@NotBlank` only (old passwords must still work if the rules change).
+- Never `@ValidPassword` on `passwordHash`: a BCrypt hash has `.` and `/`, Hibernate validates the entity before every save -> 500 on every register.
+- In the entity, `@ValidXxx` only replaces the `jakarta.validation` annotations, never `@Column` or `@ToString.Exclude`:
+    - without `columnDefinition = "citext"`, `ddl-auto=validate` refuses to start (found citext, expecting varchar).
+    - without `@ToString.Exclude`, the hash ends up in the logs.
+- DTO validation = clean 400 with my message. Entity validation = safety net, gives a 500.
+- `\p{L}` = any letter, accents included (`[A-Za-z]` refuses "Hélène").
+
 ## Debugging tips
 
 - `cannot find symbol` at `[17,6]` = line 17, column 6 -> usually a missing import.

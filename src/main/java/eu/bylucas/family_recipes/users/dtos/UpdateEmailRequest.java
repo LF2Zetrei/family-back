@@ -1,8 +1,6 @@
 package eu.bylucas.family_recipes.users.dtos;
 
-import jakarta.validation.constraints.Email;
+import eu.bylucas.family_recipes.common.validation.ValidEmail;
 import jakarta.validation.constraints.NotBlank;
 
-public record UpdateEmailRequest(
-    @NotBlank @Email(message = "Email should be valid") String newEmail,
-    @NotBlank String currentPassword) {}
+public record UpdateEmailRequest(@ValidEmail String newEmail, @NotBlank String currentPassword) {}
