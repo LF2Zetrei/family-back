@@ -161,6 +161,24 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - `JwsHeader.with(MacAlgorithm.HS256)` is mandatory with a secret key, otherwise Nimbus looks for an RSA key ("Failed to select a JWK signing key").
 - `encode(...)` returns a `Jwt` object -> `.getTokenValue()` to get the String.
 
+## Reading a JWT (the `Jwt` object)
+
+- `JwtClaimsSet` is only to build a token (encoder side), it has no parser.
+- What I get from it:
+    - `jwt.getSubject()` = `sub` = the user id as a String -> `UUID.fromString(...)`.
+    - `jwt.getId()` = `jti` -> what goes in the blacklist.
+    - `jwt.getExpiresAt()` = `exp` as an `Instant`.
+    - `jwt.getTokenValue()` = the whole token String (not what I blacklist).
+- Right import: `org.springframework.security.oauth2.jwt.Jwt`. Not `OAuth2ResourceServerProperties.Jwt` (that's the config properties class, no `getId()` / `getSubject()`).
+
+## Optional
+
+- `.get()` on an empty `Optional` doesn't return `null`, it throws `NoSuchElementException` -> never `.get()` then `!= null`.
+- `orElseThrow(() -> ...)`: the value or an exception.
+- `orElseGet(() -> ...)`: the value, or the lambda builds one (only called when empty).
+- `orElse(x)`: `x` is always created, even when not used -> `orElseGet` when building an object.
+- `createRefreshToken`: `findByUserId(...).orElseGet(() -> new token for this user)`, then set token + expiry, then `save` -> UPDATE if it existed, INSERT otherwise.
+
 ## Java things I mixed up
 
 - A service injects the bean (`JwtEncoder`), never the `@Configuration` that makes it.
