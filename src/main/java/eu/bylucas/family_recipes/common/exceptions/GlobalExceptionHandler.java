@@ -32,6 +32,7 @@ public class GlobalExceptionHandler {
   public ProblemDetail handleUserNotFound(UserNotFoundException ex) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
   }
+
   @ExceptionHandler(HttpMessageNotReadableException.class)
   public ProblemDetail handleMessageNotReadable(HttpMessageNotReadableException ex) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Malformed JSON request");
