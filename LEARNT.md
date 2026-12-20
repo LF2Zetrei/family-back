@@ -226,6 +226,23 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - DTO validation = clean 400 with my message. Entity validation = safety net, gives a 500.
 - `\p{L}` = any letter, accents included (`[A-Za-z]` refuses "Hélène").
 
+## Exceptions and GlobalExceptionHandler
+
+- The HTTP status is NOT decided in the exception file anymore (no `@ResponseStatus` on `UserNotFoundException`). The exception only says what happened, `GlobalExceptionHandler` decides the status -> all the codes in one place.
+- The service throws an exception with a meaning (`EmailAlreadyUsedException`, `InvalidCredentialsException`...), never a plain `RuntimeException` (= always a 500). Controllers and services never talk about HTTP codes.
+- My exceptions: `extends RuntimeException` + `super("message")` in the constructor (that's what `getMessage()` returns).
+- `HttpStatus.BAD_REQUEST` (400) vs `HttpStatus.UNAUTHORIZED` (401):
+    - 400 = the request itself is wrong: a field doesn't pass `@Valid`, broken JSON. The front shows the form errors.
+    - 401 = the request is fine but the identity is not proven: wrong password, invalid or expired refresh token. On a 401 from `/refresh` the front sends the user back to the login page.
+    - The name is a trap: `UNAUTHORIZED` means "not authenticated". "I know who you are but you can't" = 403 `FORBIDDEN`.
+- `@RestControllerAdvice` = watches all the controllers. `@ExceptionHandler(X.class)` = this method handles X, the parameter is the exception thrown.
+- One method for several exceptions: `@ExceptionHandler({A.class, B.class})`, the parameter is their common parent (`RuntimeException`).
+- `ProblemDetail.forStatusAndDetail(status, detail)` = the standard error format (RFC 9457): `status`, `title`, `detail`. Extra info with `problem.setProperty("errors", map)`.
+- 400 of `@Valid` = `MethodArgumentNotValidException` -> map field -> message from `ex.getBindingResult().getFieldErrors()` (`getField()`, `getDefaultMessage()`).
+- Never send `ex.getMessage()` of an exception I don't own: broken JSON -> parser internals, 500 -> maybe SQL. Fixed message for the client, `log.error("...", ex)` for me (`@Slf4j`).
+- The 401 "no token" doesn't go through the advice: Spring Security answers before the controller.
+- The IDE quick fix "Create class MethodArgumentNotValidException" made a fake class in my package with the same name as Spring's -> never thrown, the handler never catches anything. If the class exists in Spring, find the import.
+
 ## Debugging tips
 
 - `cannot find symbol` at `[17,6]` = line 17, column 6 -> usually a missing import.

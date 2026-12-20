@@ -5,6 +5,9 @@ import eu.bylucas.family_recipes.authentication.dtos.LoginRequest;
 import eu.bylucas.family_recipes.authentication.dtos.MessageResponse;
 import eu.bylucas.family_recipes.authentication.dtos.RefreshTokenRequest;
 import eu.bylucas.family_recipes.authentication.dtos.RegisterRequest;
+import eu.bylucas.family_recipes.authentication.exceptions.EmailAlreadyUsedException;
+import eu.bylucas.family_recipes.authentication.exceptions.InvalidCredentialsException;
+import eu.bylucas.family_recipes.authentication.exceptions.InvalidRefreshTokenException;
 import eu.bylucas.family_recipes.authentication.models.RefreshTokens;
 import eu.bylucas.family_recipes.authentication.repositories.RefreshTokenRepository;
 import eu.bylucas.family_recipes.config.JwtProperties;
@@ -33,7 +36,7 @@ public class AuthService {
   @Transactional
   public MessageResponse register(RegisterRequest registerRequest) {
     if (userRepository.existsByEmail(registerRequest.email())) {
-      throw new RuntimeException("Account already exists");
+      throw new EmailAlreadyUsedException(registerRequest.email());
     }
 
     UserEntity user = new UserEntity();
@@ -50,10 +53,10 @@ public class AuthService {
     UserEntity user =
         userRepository
             .findByEmail(loginRequest.email())
-            .orElseThrow(() -> new RuntimeException("Invalid credentials"));
+            .orElseThrow(InvalidCredentialsException::new);
 
     if (!passwordEncoder.matches(loginRequest.password(), user.getPasswordHash())) {
-      throw new RuntimeException("Invalid credentials");
+      throw new InvalidCredentialsException();
     }
 
     String jwt = jwtTokenService.generateAccessToken(user);
@@ -67,11 +70,11 @@ public class AuthService {
     RefreshTokens oldtoken =
         refreshTokenRepository
             .findByToken(refreshTokenRequest.refreshToken())
-            .orElseThrow(() -> new RuntimeException("Refresh token not found"));
+            .orElseThrow(InvalidRefreshTokenException::new);
 
     if (oldtoken.getExpiryDate().isBefore(Instant.now())) {
       refreshTokenRepository.delete(oldtoken);
-      throw new RuntimeException("Refresh token expired");
+      throw new InvalidRefreshTokenException();
     }
 
     RefreshTokens newRefreshToken = createRefreshToken(oldtoken.getUser());
