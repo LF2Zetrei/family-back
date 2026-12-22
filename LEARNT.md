@@ -243,6 +243,18 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - The 401 "no token" doesn't go through the advice: Spring Security answers before the controller.
 - The IDE quick fix "Create class MethodArgumentNotValidException" made a fake class in my package with the same name as Spring's -> never thrown, the handler never catches anything. If the class exists in Spring, find the import.
 
+## Writing tests
+
+- Integration test (`*IT`, Failsafe, real database) = checks the pieces work together. Unit test (`*Test`, Surefire, no Spring) = checks one piece in all its cases, fast.
+- `@SpringBootTest` + `@AutoConfigureMockMvc` -> `MockMvc` sends fake HTTP requests to the whole app.
+- `post(...)`, `status()`, `jsonPath(...)` come from static imports (`import static ...`).
+- The database is not reset between runs -> a unique email per test.
+- To reuse a token, the test plays the front: read the response body, `JsonPath.read(body, "$.refreshToken")`.
+- Check the body too (`jsonPath("$.detail").value(...)`, `.exists()`), not only the status.
+- `@ParameterizedTest` + `@ValueSource` = one test run for each value. `@NullSource` for `null`, a normal `@Test` when the value isn't a constant.
+- To test an annotation alone: a small record that carries it + `Validator.validate(...)`.
+- A test that stays green when I break the code on purpose protects nothing.
+
 ## Debugging tips
 
 - `cannot find symbol` at `[17,6]` = line 17, column 6 -> usually a missing import.
