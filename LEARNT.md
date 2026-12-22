@@ -161,6 +161,24 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - `JwsHeader.with(MacAlgorithm.HS256)` is mandatory with a secret key, otherwise Nimbus looks for an RSA key ("Failed to select a JWK signing key").
 - `encode(...)` returns a `Jwt` object -> `.getTokenValue()` to get the String.
 
+## Reading a JWT (the `Jwt` object)
+
+- `JwtClaimsSet` is only to build a token (encoder side), it has no parser.
+- What I get from it:
+    - `jwt.getSubject()` = `sub` = the user id as a String -> `UUID.fromString(...)`.
+    - `jwt.getId()` = `jti` -> what goes in the blacklist.
+    - `jwt.getExpiresAt()` = `exp` as an `Instant`.
+    - `jwt.getTokenValue()` = the whole token String (not what I blacklist).
+- Right import: `org.springframework.security.oauth2.jwt.Jwt`. Not `OAuth2ResourceServerProperties.Jwt` (that's the config properties class, no `getId()` / `getSubject()`).
+
+## Optional
+
+- `.get()` on an empty `Optional` doesn't return `null`, it throws `NoSuchElementException` -> never `.get()` then `!= null`.
+- `orElseThrow(() -> ...)`: the value or an exception.
+- `orElseGet(() -> ...)`: the value, or the lambda builds one (only called when empty).
+- `orElse(x)`: `x` is always created, even when not used -> `orElseGet` when building an object.
+- `createRefreshToken`: `findByUserId(...).orElseGet(() -> new token for this user)`, then set token + expiry, then `save` -> UPDATE if it existed, INSERT otherwise.
+
 ## Java things I mixed up
 
 - A service injects the bean (`JwtEncoder`), never the `@Configuration` that makes it.
@@ -207,6 +225,35 @@ Dependencie to manage database. It need the source, password and name. We can cr
     - without `@ToString.Exclude`, the hash ends up in the logs.
 - DTO validation = clean 400 with my message. Entity validation = safety net, gives a 500.
 - `\p{L}` = any letter, accents included (`[A-Za-z]` refuses "Hélène").
+
+## Exceptions and GlobalExceptionHandler
+
+- The HTTP status is NOT decided in the exception file anymore (no `@ResponseStatus` on `UserNotFoundException`). The exception only says what happened, `GlobalExceptionHandler` decides the status -> all the codes in one place.
+- The service throws an exception with a meaning (`EmailAlreadyUsedException`, `InvalidCredentialsException`...), never a plain `RuntimeException` (= always a 500). Controllers and services never talk about HTTP codes.
+- My exceptions: `extends RuntimeException` + `super("message")` in the constructor (that's what `getMessage()` returns).
+- `HttpStatus.BAD_REQUEST` (400) vs `HttpStatus.UNAUTHORIZED` (401):
+    - 400 = the request itself is wrong: a field doesn't pass `@Valid`, broken JSON. The front shows the form errors.
+    - 401 = the request is fine but the identity is not proven: wrong password, invalid or expired refresh token. On a 401 from `/refresh` the front sends the user back to the login page.
+    - The name is a trap: `UNAUTHORIZED` means "not authenticated". "I know who you are but you can't" = 403 `FORBIDDEN`.
+- `@RestControllerAdvice` = watches all the controllers. `@ExceptionHandler(X.class)` = this method handles X, the parameter is the exception thrown.
+- One method for several exceptions: `@ExceptionHandler({A.class, B.class})`, the parameter is their common parent (`RuntimeException`).
+- `ProblemDetail.forStatusAndDetail(status, detail)` = the standard error format (RFC 9457): `status`, `title`, `detail`. Extra info with `problem.setProperty("errors", map)`.
+- 400 of `@Valid` = `MethodArgumentNotValidException` -> map field -> message from `ex.getBindingResult().getFieldErrors()` (`getField()`, `getDefaultMessage()`).
+- Never send `ex.getMessage()` of an exception I don't own: broken JSON -> parser internals, 500 -> maybe SQL. Fixed message for the client, `log.error("...", ex)` for me (`@Slf4j`).
+- The 401 "no token" doesn't go through the advice: Spring Security answers before the controller.
+- The IDE quick fix "Create class MethodArgumentNotValidException" made a fake class in my package with the same name as Spring's -> never thrown, the handler never catches anything. If the class exists in Spring, find the import.
+
+## Writing tests
+
+- Integration test (`*IT`, Failsafe, real database) = checks the pieces work together. Unit test (`*Test`, Surefire, no Spring) = checks one piece in all its cases, fast.
+- `@SpringBootTest` + `@AutoConfigureMockMvc` -> `MockMvc` sends fake HTTP requests to the whole app.
+- `post(...)`, `status()`, `jsonPath(...)` come from static imports (`import static ...`).
+- The database is not reset between runs -> a unique email per test.
+- To reuse a token, the test plays the front: read the response body, `JsonPath.read(body, "$.refreshToken")`.
+- Check the body too (`jsonPath("$.detail").value(...)`, `.exists()`), not only the status.
+- `@ParameterizedTest` + `@ValueSource` = one test run for each value. `@NullSource` for `null`, a normal `@Test` when the value isn't a constant.
+- To test an annotation alone: a small record that carries it + `Validator.validate(...)`.
+- A test that stays green when I break the code on purpose protects nothing.
 
 ## Debugging tips
 

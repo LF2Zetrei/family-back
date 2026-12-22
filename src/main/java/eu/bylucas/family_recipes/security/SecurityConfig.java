@@ -18,8 +18,10 @@ public class SecurityConfig {
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(auth ->
-            auth.requestMatchers(
-                    "/api/auth/**",
+            auth.requestMatchers("/api/v1/auth/logout")
+                .authenticated()
+                .requestMatchers(
+                    "/api/v1/auth/**",
                     "/actuator/health",
                     "/swagger-ui/**",
                     "/swagger-ui.html",
