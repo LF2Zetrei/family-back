@@ -39,8 +39,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # .env.example only has placeholders: "change-me" is not Base64, so the
+      # app can't build its JWT key. Generate a throwaway secret for this run.
       - name: Prep the .env for tests
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 32)|" .env
       - name: Integration tests (docker compose Postgres)
         run: docker compose run --rm --build tests
       - name: Clean (even on failure)
