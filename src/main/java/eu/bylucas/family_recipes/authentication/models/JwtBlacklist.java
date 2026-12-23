@@ -31,4 +31,7 @@ public class JwtBlacklist {
 
   @Column(nullable = false)
   private String reason;
+
+  @Column(name = "expiry_date", nullable = false)
+  private Instant expiryDate;
 }
