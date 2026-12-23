@@ -171,6 +171,15 @@ Dependencie to manage database. It need the source, password and name. We can cr
     - `jwt.getTokenValue()` = the whole token String (not what I blacklist).
 - Right import: `org.springframework.security.oauth2.jwt.Jwt`. Not `OAuth2ResourceServerProperties.Jwt` (that's the config properties class, no `getId()` / `getSubject()`).
 
+## JWT blacklist
+
+- Saving the `jti` at logout is not enough: the token is still accepted until someone checks the blacklist on every request.
+- The check goes in the decoder, not in a custom filter: my own `OAuth2TokenValidator<Jwt>`, added next to the default validators with `DelegatingOAuth2TokenValidator`.
+- Refused token -> `OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", ...))` -> 401 sent by Spring Security, with the reason in the `WWW-Authenticate` header (no JSON body).
+- I store the `exp` of the token with it: once expired, the token is refused anyway, so the row can be deleted.
+- Cleanup: `@EnableScheduling` once + `@Scheduled(fixedRate = ...)` on a method of a bean. A delete query needs `@Modifying` + `@Transactional`.
+- Adding a `NOT NULL` column to a table that already has rows fails -> handle the old rows in the migration (here they were useless, so `DELETE`).
+
 ## Optional
 
 - `.get()` on an empty `Optional` doesn't return `null`, it throws `NoSuchElementException` -> never `.get()` then `!= null`.
@@ -250,7 +259,7 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - `post(...)`, `status()`, `jsonPath(...)` come from static imports (`import static ...`).
 - The database is not reset between runs -> a unique email per test.
 - To reuse a token, the test plays the front: read the response body, `JsonPath.read(body, "$.refreshToken")`.
-- Check the body too (`jsonPath("$.detail").value(...)`, `.exists()`), not only the status.
+- Check the body too (`jsonPath("$.detail").value(...)`, `.exists()`), not only the status. When Spring Security answers (no body), check the `WWW-Authenticate` header to know which 401 it is.
 - `@ParameterizedTest` + `@ValueSource` = one test run for each value. `@NullSource` for `null`, a normal `@Test` when the value isn't a constant.
 - To test an annotation alone: a small record that carries it + `Validator.validate(...)`.
 - A test that stays green when I break the code on purpose protects nothing.

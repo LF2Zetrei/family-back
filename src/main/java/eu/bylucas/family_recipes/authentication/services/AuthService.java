@@ -88,7 +88,7 @@ public class AuthService {
   public MessageResponse logout(Jwt jwt) {
     UUID userId = UUID.fromString(jwt.getSubject());
     refreshTokenRepository.deleteByUserId(userId);
-    jwtBlacklistService.blacklistToken(jwt.getId(), "logout");
+    jwtBlacklistService.blacklistToken(jwt.getId(), "logout", jwt.getExpiresAt());
 
     return new MessageResponse("User logout successfully");
   }
