@@ -1,0 +1,93 @@
+package eu.bylucas.family_recipes.users;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.jayway.jsonpath.JsonPath;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+public class UserControllerIT {
+  @Autowired private MockMvc mockMvc;
+
+  private static final String BASE_AUTH = "/api/v1/auth";
+  private static final String BASE_USER = "/api/v1/users";
+  private static final String PASSWORD = "Passw0rd!";
+
+  private String uniqueEmail() {
+    return "test" + UUID.randomUUID() + "@example.com";
+  }
+
+  private ResultActions register(String email) throws Exception {
+    return mockMvc.perform(
+        post(BASE_AUTH + "/register")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {"name": "Test", "email": "%s", "password": "%s"}
+                """
+                    .formatted(email, PASSWORD)));
+  }
+
+  private ResultActions login(String email, String password) throws Exception {
+    return mockMvc.perform(
+        post(BASE_AUTH + "/login")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {"email": "%s", "password": "%s"}
+                """
+                    .formatted(email, password)));
+  }
+
+  private String registerAndLogin(String email) throws Exception {
+    register(email).andExpect(status().isCreated());
+
+    return login(email, PASSWORD)
+        .andExpect(status().isOk())
+        .andReturn()
+        .getResponse()
+        .getContentAsString();
+  }
+
+  private ResultActions logout(String accessToken) throws Exception {
+    return mockMvc.perform(
+        post(BASE_AUTH + "/logout").header("Authorization", "Bearer " + accessToken));
+  }
+
+  private ResultActions me(String accessToken) throws Exception {
+    return mockMvc.perform(get(BASE_USER + "/me").header("Authorization", "Bearer " + accessToken));
+  }
+
+  @Test
+  void me_returnsCurrentUser() throws Exception {
+    String email = uniqueEmail();
+    String body = registerAndLogin(email);
+    String accessToken = JsonPath.read(body, "$.accessToken");
+
+    me(accessToken)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email").value(email))
+        .andExpect(jsonPath("$.name").value("Test"));
+  }
+
+  @Test
+  void me_withRevokedToken_returns401() throws Exception {
+    String body = registerAndLogin(uniqueEmail());
+    String accessToken = JsonPath.read(body, "$.accessToken");
+    logout(accessToken).andExpect(status().isOk());
+
+    me(accessToken)
+        .andExpect(status().isUnauthorized())
+        .andExpect(header().string("WWW-Authenticate", containsString("revoked")));
+  }
+}
