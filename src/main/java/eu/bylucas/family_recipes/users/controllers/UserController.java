@@ -1,22 +1,35 @@
 package eu.bylucas.family_recipes.users.controllers;
 
+import static eu.bylucas.family_recipes.security.JwtUtils.getUserId;
+
+import eu.bylucas.family_recipes.users.dtos.UpdateUserRequest;
 import eu.bylucas.family_recipes.users.dtos.UserProfileResponse;
 import eu.bylucas.family_recipes.users.services.UserService;
-import java.util.UUID;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@RequestMapping("/api/v1/users/me")
 @RequiredArgsConstructor
 public class UserController {
 
   private final UserService userService;
 
-  @GetMapping("/api/v1/users/me")
+  @GetMapping
   public UserProfileResponse me(@AuthenticationPrincipal Jwt jwt) {
-    return userService.getUserById(UUID.fromString(jwt.getSubject()));
+    return userService.getUserById(getUserId(jwt));
+  }
+
+  @PatchMapping
+  public UserProfileResponse updateMe(
+      @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody UpdateUserRequest updateUserRequest) {
+    return userService.updateUserById(getUserId(jwt), updateUserRequest);
   }
 }

@@ -64,6 +64,14 @@ public class UserControllerIT {
         post(BASE_AUTH + "/logout").header("Authorization", "Bearer " + accessToken));
   }
 
+  private ResultActions updateMe(String accessToken, String json) throws Exception {
+    return mockMvc.perform(
+        patch(BASE_USER + "/me")
+            .header("Authorization", "Bearer " + accessToken)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json));
+  }
+
   private ResultActions me(String accessToken) throws Exception {
     return mockMvc.perform(get(BASE_USER + "/me").header("Authorization", "Bearer " + accessToken));
   }
@@ -89,5 +97,21 @@ public class UserControllerIT {
     me(accessToken)
         .andExpect(status().isUnauthorized())
         .andExpect(header().string("WWW-Authenticate", containsString("revoked")));
+  }
+
+  @Test
+  void updateMe_changesName() throws Exception {
+    String email = uniqueEmail();
+    String body = registerAndLogin(email);
+    String accessToken = JsonPath.read(body, "$.accessToken");
+
+    updateMe(
+            accessToken,
+            """
+            {"name": "Nouveau"}
+            """)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.name").value("Nouveau"))
+        .andExpect(jsonPath("$.email").value(email));
   }
 }
