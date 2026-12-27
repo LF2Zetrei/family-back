@@ -188,6 +188,12 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - If hashing fails -> throw, never fall back to storing the raw token.
 - Catch only the exception I expect (`NoSuchAlgorithmException`), not `Exception`: otherwise another bug hides behind the wrong message.
 
+## /users/me
+
+- The user id comes from the token (`jwt.getSubject()`), never from the URL: with `/users/{id}`, changing the id in the URL = reading someone else's profile (IDOR).
+- `@AuthenticationPrincipal Jwt jwt` in the controller = the token already checked by Spring Security.
+- The controller depends on the interface (`UserService`), not on `UserServiceImpl`: Spring finds the implementation alone.
+
 ## Optional
 
 - `.get()` on an empty `Optional` doesn't return `null`, it throws `NoSuchElementException` -> never `.get()` then `!= null`.

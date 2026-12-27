@@ -12,6 +12,7 @@ import eu.bylucas.family_recipes.authentication.models.RefreshTokens;
 import eu.bylucas.family_recipes.authentication.repositories.RefreshTokenRepository;
 import eu.bylucas.family_recipes.config.JwtProperties;
 import eu.bylucas.family_recipes.security.JwtTokenService;
+import eu.bylucas.family_recipes.security.JwtUtils;
 import eu.bylucas.family_recipes.security.TokenHasher;
 import eu.bylucas.family_recipes.users.models.UserEntity;
 import eu.bylucas.family_recipes.users.repositories.UserRepository;
@@ -88,7 +89,7 @@ public class AuthService {
 
   @Transactional
   public MessageResponse logout(Jwt jwt) {
-    UUID userId = UUID.fromString(jwt.getSubject());
+    UUID userId = JwtUtils.getUserId(jwt);
     refreshTokenRepository.deleteByUserId(userId);
     jwtBlacklistService.blacklistToken(jwt.getId(), "logout", jwt.getExpiresAt());
 
