@@ -22,6 +22,7 @@ public class UserControllerIT {
   private static final String BASE_AUTH = "/api/v1/auth";
   private static final String BASE_USER = "/api/v1/users";
   private static final String PASSWORD = "Passw0rd!";
+  private static final String NEW_PASSWORD = "NewPassw0rd!";
 
   private String uniqueEmail() {
     return "test" + UUID.randomUUID() + "@example.com";
@@ -72,6 +73,30 @@ public class UserControllerIT {
             .content(json));
   }
 
+  private ResultActions updateMyPassword(
+      String accessToken, String currentPassword, String newPassword) throws Exception {
+    return mockMvc.perform(
+        put(BASE_USER + "/me/password")
+            .header("Authorization", "Bearer " + accessToken)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {"currentPassword": "%s", "newPassword": "%s"}
+                """
+                    .formatted(currentPassword, newPassword)));
+  }
+
+  private ResultActions refresh(String refreshToken) throws Exception {
+    return mockMvc.perform(
+        post(BASE_AUTH + "/refresh")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {"refreshToken": "%s"}
+                """
+                    .formatted(refreshToken)));
+  }
+
   private ResultActions me(String accessToken) throws Exception {
     return mockMvc.perform(get(BASE_USER + "/me").header("Authorization", "Bearer " + accessToken));
   }
@@ -113,5 +138,40 @@ public class UserControllerIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.name").value("Nouveau"))
         .andExpect(jsonPath("$.email").value(email));
+  }
+
+  @Test
+  void updateMyPassword_changesPassword() throws Exception {
+    String email = uniqueEmail();
+    String body = registerAndLogin(email);
+    String accessToken = JsonPath.read(body, "$.accessToken");
+
+    updateMyPassword(accessToken, PASSWORD, NEW_PASSWORD).andExpect(status().isNoContent());
+
+    login(email, PASSWORD).andExpect(status().isUnauthorized());
+    login(email, NEW_PASSWORD).andExpect(status().isOk());
+  }
+
+  @Test
+  void updateMyPassword_withWrongCurrentPassword_returns401() throws Exception {
+    String email = uniqueEmail();
+    String body = registerAndLogin(email);
+    String accessToken = JsonPath.read(body, "$.accessToken");
+
+    updateMyPassword(accessToken, "WrongPassw0rd!", NEW_PASSWORD)
+        .andExpect(status().isUnauthorized());
+
+    login(email, PASSWORD).andExpect(status().isOk());
+  }
+
+  @Test
+  void updateMyPassword_revokesRefreshToken() throws Exception {
+    String body = registerAndLogin(uniqueEmail());
+    String accessToken = JsonPath.read(body, "$.accessToken");
+    String refreshToken = JsonPath.read(body, "$.refreshToken");
+
+    updateMyPassword(accessToken, PASSWORD, NEW_PASSWORD).andExpect(status().isNoContent());
+
+    refresh(refreshToken).andExpect(status().isUnauthorized());
   }
 }

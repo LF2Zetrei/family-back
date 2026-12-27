@@ -1,5 +1,7 @@
 package eu.bylucas.family_recipes.users.services;
 
+import eu.bylucas.family_recipes.authentication.exceptions.InvalidCredentialsException;
+import eu.bylucas.family_recipes.authentication.repositories.RefreshTokenRepository;
 import eu.bylucas.family_recipes.users.dtos.UpdateEmailRequest;
 import eu.bylucas.family_recipes.users.dtos.UpdatePasswordRequest;
 import eu.bylucas.family_recipes.users.dtos.UpdateUserRequest;
@@ -10,12 +12,16 @@ import eu.bylucas.family_recipes.users.repositories.UserRepository;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
   private final UserRepository userRepository;
+  private final PasswordEncoder passwordEncoder;
+  private final RefreshTokenRepository refreshTokenRepository;
 
   private UserProfileResponse toResponse(UserEntity user) {
     return new UserProfileResponse(
@@ -63,9 +69,18 @@ public class UserServiceImpl implements UserService {
     return toResponse(user);
   }
 
+  @Transactional
   @Override
   public void updatePasswordById(UUID id, UpdatePasswordRequest updatePassword) {
     UserEntity user = getUserOrThrow(id);
+    if (!passwordEncoder.matches(updatePassword.currentPassword(), user.getPasswordHash())) {
+      throw new InvalidCredentialsException();
+    }
+
+    user.setPasswordHash(passwordEncoder.encode(updatePassword.newPassword()));
+    userRepository.save(user);
+
+    refreshTokenRepository.deleteByUserId(id);
   }
 
   @Override
