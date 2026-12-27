@@ -114,6 +114,19 @@ public class UserControllerIT {
     return mockMvc.perform(get(BASE_USER + "/me").header("Authorization", "Bearer " + accessToken));
   }
 
+  private ResultActions deleteMyAccount(String accessToken, String currentPassword)
+      throws Exception {
+    return mockMvc.perform(
+        delete(BASE_USER + "/me")
+            .header("Authorization", "Bearer " + accessToken)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {"currentPassword": "%s"}
+                """
+                    .formatted(currentPassword)));
+  }
+
   @Test
   void me_returnsCurrentUser() throws Exception {
     String email = uniqueEmail();
@@ -235,6 +248,31 @@ public class UserControllerIT {
     String accessToken = JsonPath.read(body, "$.accessToken");
 
     updateMyEmail(accessToken, PASSWORD, takenEmail).andExpect(status().isConflict());
+
+    login(email, PASSWORD).andExpect(status().isOk());
+  }
+
+  @Test
+  void deleteMyAccount_deletesUser() throws Exception {
+    String email = uniqueEmail();
+    String body = registerAndLogin(email);
+    String accessToken = JsonPath.read(body, "$.accessToken");
+
+    deleteMyAccount(accessToken, PASSWORD).andExpect(status().isNoContent());
+
+    login(email, PASSWORD).andExpect(status().isUnauthorized());
+    me(accessToken)
+        .andExpect(status().isUnauthorized())
+        .andExpect(header().string("WWW-Authenticate", containsString("revoked")));
+  }
+
+  @Test
+  void deleteMyAccount_withWrongPassword_returns401() throws Exception {
+    String email = uniqueEmail();
+    String body = registerAndLogin(email);
+    String accessToken = JsonPath.read(body, "$.accessToken");
+
+    deleteMyAccount(accessToken, "WrongPassw0rd!").andExpect(status().isUnauthorized());
 
     login(email, PASSWORD).andExpect(status().isOk());
   }

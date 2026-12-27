@@ -1,8 +1,12 @@
 package eu.bylucas.family_recipes.users.services;
 
+import static eu.bylucas.family_recipes.security.JwtUtils.getUserId;
+
 import eu.bylucas.family_recipes.authentication.exceptions.EmailAlreadyUsedException;
 import eu.bylucas.family_recipes.authentication.exceptions.InvalidCredentialsException;
 import eu.bylucas.family_recipes.authentication.repositories.RefreshTokenRepository;
+import eu.bylucas.family_recipes.authentication.services.JwtBlacklistService;
+import eu.bylucas.family_recipes.users.dtos.DeleteAccountRequest;
 import eu.bylucas.family_recipes.users.dtos.UpdateEmailRequest;
 import eu.bylucas.family_recipes.users.dtos.UpdatePasswordRequest;
 import eu.bylucas.family_recipes.users.dtos.UpdateUserRequest;
@@ -14,6 +18,7 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +28,7 @@ public class UserServiceImpl implements UserService {
   private final UserRepository userRepository;
   private final PasswordEncoder passwordEncoder;
   private final RefreshTokenRepository refreshTokenRepository;
+  private final JwtBlacklistService blacklistService;
 
   private UserProfileResponse toResponse(UserEntity user) {
     return new UserProfileResponse(
@@ -101,8 +107,15 @@ public class UserServiceImpl implements UserService {
     refreshTokenRepository.deleteByUserId(id);
   }
 
+  @Transactional
   @Override
-  public void deletedUserById(UUID id) {
+  public void deleteUserById(Jwt jwt, DeleteAccountRequest deleteAccountRequest) {
+    UUID id = getUserId(jwt);
     UserEntity user = getUserOrThrow(id);
+    if (!passwordEncoder.matches(deleteAccountRequest.currentPassword(), user.getPasswordHash())) {
+      throw new InvalidCredentialsException();
+    }
+    userRepository.delete(user);
+    blacklistService.blacklistToken(jwt.getId(), "account deleted", jwt.getExpiresAt());
   }
 }

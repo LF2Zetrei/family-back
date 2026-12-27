@@ -2,6 +2,7 @@ package eu.bylucas.family_recipes.users.controllers;
 
 import static eu.bylucas.family_recipes.security.JwtUtils.getUserId;
 
+import eu.bylucas.family_recipes.users.dtos.DeleteAccountRequest;
 import eu.bylucas.family_recipes.users.dtos.UpdateEmailRequest;
 import eu.bylucas.family_recipes.users.dtos.UpdatePasswordRequest;
 import eu.bylucas.family_recipes.users.dtos.UpdateUserRequest;
@@ -12,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -51,5 +53,13 @@ public class UserController {
   public void updateMyEmail(
       @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody UpdateEmailRequest updateEmailRequest) {
     userService.updateEmailById(getUserId(jwt), updateEmailRequest);
+  }
+
+  @DeleteMapping
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteMyAccount(
+      @AuthenticationPrincipal Jwt jwt,
+      @Valid @RequestBody DeleteAccountRequest deleteAccountRequest) {
+    userService.deleteUserById(jwt, deleteAccountRequest);
   }
 }
