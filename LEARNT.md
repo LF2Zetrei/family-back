@@ -180,6 +180,14 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - Cleanup: `@EnableScheduling` once + `@Scheduled(fixedRate = ...)` on a method of a bean. A delete query needs `@Modifying` + `@Transactional`.
 - Adding a `NOT NULL` column to a table that already has rows fails -> handle the old rows in the migration (here they were useless, so `DELETE`).
 
+## Hashing the refresh tokens
+
+- A refresh token in clear text in the database = if the database leaks, anyone can log in with it for 30 days, no password needed. So the database only keeps a hash.
+- The client gets the raw token, the database keeps the hash. On `/refresh`: hash what the client sends, then search with it.
+- SHA-256, not BCrypt: BCrypt adds a random salt (same input -> different hash), so `findByToken` could never find it. And a random token can't be guessed, it doesn't need a slow hash like a password.
+- If hashing fails -> throw, never fall back to storing the raw token.
+- Catch only the exception I expect (`NoSuchAlgorithmException`), not `Exception`: otherwise another bug hides behind the wrong message.
+
 ## Optional
 
 - `.get()` on an empty `Optional` doesn't return `null`, it throws `NoSuchElementException` -> never `.get()` then `!= null`.
@@ -263,6 +271,7 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - `@ParameterizedTest` + `@ValueSource` = one test run for each value. `@NullSource` for `null`, a normal `@Test` when the value isn't a constant.
 - To test an annotation alone: a small record that carries it + `Validator.validate(...)`.
 - A test that stays green when I break the code on purpose protects nothing.
+- In a unit test I create the object myself with `new`: JUnit doesn't inject anything (no Spring), `@RequiredArgsConstructor` on a test class fails.
 
 ## Debugging tips
 
