@@ -2,6 +2,7 @@ package eu.bylucas.family_recipes.users.controllers;
 
 import static eu.bylucas.family_recipes.security.JwtUtils.getUserId;
 
+import eu.bylucas.family_recipes.users.dtos.UpdateEmailRequest;
 import eu.bylucas.family_recipes.users.dtos.UpdatePasswordRequest;
 import eu.bylucas.family_recipes.users.dtos.UpdateUserRequest;
 import eu.bylucas.family_recipes.users.dtos.UserProfileResponse;
@@ -43,5 +44,12 @@ public class UserController {
       @AuthenticationPrincipal Jwt jwt,
       @Valid @RequestBody UpdatePasswordRequest updatePasswordRequest) {
     userService.updatePasswordById(getUserId(jwt), updatePasswordRequest);
+  }
+
+  @PutMapping("/email")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void updateMyEmail(
+      @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody UpdateEmailRequest updateEmailRequest) {
+    userService.updateEmailById(getUserId(jwt), updateEmailRequest);
   }
 }

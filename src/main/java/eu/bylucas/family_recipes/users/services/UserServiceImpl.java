@@ -1,5 +1,6 @@
 package eu.bylucas.family_recipes.users.services;
 
+import eu.bylucas.family_recipes.authentication.exceptions.EmailAlreadyUsedException;
 import eu.bylucas.family_recipes.authentication.exceptions.InvalidCredentialsException;
 import eu.bylucas.family_recipes.authentication.repositories.RefreshTokenRepository;
 import eu.bylucas.family_recipes.users.dtos.UpdateEmailRequest;
@@ -83,9 +84,21 @@ public class UserServiceImpl implements UserService {
     refreshTokenRepository.deleteByUserId(id);
   }
 
+  @Transactional
   @Override
   public void updateEmailById(UUID id, UpdateEmailRequest updateEmail) {
     UserEntity user = getUserOrThrow(id);
+    if (!passwordEncoder.matches(updateEmail.currentPassword(), user.getPasswordHash())) {
+      throw new InvalidCredentialsException();
+    }
+    if (userRepository.existsByEmail(updateEmail.newEmail())) {
+      throw new EmailAlreadyUsedException(updateEmail.newEmail());
+    }
+
+    user.setEmail(updateEmail.newEmail());
+    userRepository.save(user);
+
+    refreshTokenRepository.deleteByUserId(id);
   }
 
   @Override

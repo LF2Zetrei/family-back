@@ -86,6 +86,19 @@ public class UserControllerIT {
                     .formatted(currentPassword, newPassword)));
   }
 
+  private ResultActions updateMyEmail(String accessToken, String currentPassword, String newEmail)
+      throws Exception {
+    return mockMvc.perform(
+        put(BASE_USER + "/me/email")
+            .header("Authorization", "Bearer " + accessToken)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {"currentPassword": "%s", "newEmail": "%s"}
+                """
+                    .formatted(currentPassword, newEmail)));
+  }
+
   private ResultActions refresh(String refreshToken) throws Exception {
     return mockMvc.perform(
         post(BASE_AUTH + "/refresh")
@@ -173,5 +186,56 @@ public class UserControllerIT {
     updateMyPassword(accessToken, PASSWORD, NEW_PASSWORD).andExpect(status().isNoContent());
 
     refresh(refreshToken).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void updateMyEmail_changesEmail() throws Exception {
+    String email = uniqueEmail();
+    String newEmail = uniqueEmail();
+    String body = registerAndLogin(email);
+    String accessToken = JsonPath.read(body, "$.accessToken");
+
+    updateMyEmail(accessToken, PASSWORD, newEmail).andExpect(status().isNoContent());
+
+    login(newEmail, PASSWORD).andExpect(status().isOk());
+    login(email, PASSWORD).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void updateMyEmail_withWrongCurrentPassword_returns401() throws Exception {
+    String email = uniqueEmail();
+    String newEmail = uniqueEmail();
+    String body = registerAndLogin(email);
+    String accessToken = JsonPath.read(body, "$.accessToken");
+
+    updateMyEmail(accessToken, "WrongPassw0rd!", newEmail).andExpect(status().isUnauthorized());
+
+    login(email, PASSWORD).andExpect(status().isOk());
+  }
+
+  @Test
+  void updateMyEmail_revokesRefreshToken() throws Exception {
+    String body = registerAndLogin(uniqueEmail());
+    String newEmail = uniqueEmail();
+    String accessToken = JsonPath.read(body, "$.accessToken");
+    String refreshToken = JsonPath.read(body, "$.refreshToken");
+
+    updateMyEmail(accessToken, PASSWORD, newEmail).andExpect(status().isNoContent());
+
+    refresh(refreshToken).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void updateMyEmail_withEmailAlreadyUsed_returns409() throws Exception {
+    String takenEmail = uniqueEmail();
+    register(takenEmail).andExpect(status().isCreated());
+
+    String email = uniqueEmail();
+    String body = registerAndLogin(email);
+    String accessToken = JsonPath.read(body, "$.accessToken");
+
+    updateMyEmail(accessToken, PASSWORD, takenEmail).andExpect(status().isConflict());
+
+    login(email, PASSWORD).andExpect(status().isOk());
   }
 }
