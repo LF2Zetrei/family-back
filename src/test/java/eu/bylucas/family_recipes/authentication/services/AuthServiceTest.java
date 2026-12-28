@@ -12,10 +12,13 @@ import eu.bylucas.family_recipes.authentication.dtos.RegisterRequest;
 import eu.bylucas.family_recipes.authentication.exceptions.EmailAlreadyUsedException;
 import eu.bylucas.family_recipes.authentication.exceptions.InvalidCredentialsException;
 import eu.bylucas.family_recipes.authentication.exceptions.InvalidRefreshTokenException;
+import eu.bylucas.family_recipes.authentication.exceptions.TooManyRequestsException;
 import eu.bylucas.family_recipes.authentication.models.RefreshTokens;
 import eu.bylucas.family_recipes.authentication.repositories.RefreshTokenRepository;
 import eu.bylucas.family_recipes.config.JwtProperties;
 import eu.bylucas.family_recipes.security.JwtTokenService;
+import eu.bylucas.family_recipes.security.LoginRateLimiter;
+import eu.bylucas.family_recipes.security.TokenHasher;
 import eu.bylucas.family_recipes.users.models.UserEntity;
 import eu.bylucas.family_recipes.users.repositories.UserRepository;
 import java.time.Duration;
@@ -36,6 +39,9 @@ class AuthServiceTest {
   @Mock private JwtTokenService jwtTokenService;
   @Mock private RefreshTokenRepository refreshTokenRepository;
   @Mock private JwtBlacklistService jwtBlacklistService;
+  @Mock private LoginRateLimiter loginRateLimiter;
+
+  private final TokenHasher tokenHasher = new TokenHasher();
 
   private AuthService authService;
 
@@ -50,15 +56,18 @@ class AuthServiceTest {
             passwordEncoder,
             jwtTokenService,
             refreshTokenRepository,
-            jwtBlacklistService);
+            jwtBlacklistService,
+            tokenHasher,
+            loginRateLimiter);
   }
 
   @Test
   void refreshToken_withExpiredToken_deletesItAndThrows() {
     RefreshTokens expired = new RefreshTokens();
-    expired.setToken("old-token");
+    expired.setToken(tokenHasher.hash("old-token"));
     expired.setExpiryDate(Instant.now().minus(Duration.ofDays(1)));
-    when(refreshTokenRepository.findByToken("old-token")).thenReturn(Optional.of(expired));
+    when(refreshTokenRepository.findByToken(tokenHasher.hash("old-token")))
+        .thenReturn(Optional.of(expired));
 
     assertThatThrownBy(() -> authService.refreshToken(new RefreshTokenRequest("old-token")))
         .isInstanceOf(InvalidRefreshTokenException.class);
@@ -69,7 +78,8 @@ class AuthServiceTest {
 
   @Test
   void refreshToken_withUnknownToken_throws() {
-    when(refreshTokenRepository.findByToken("unknown")).thenReturn(Optional.empty());
+    when(refreshTokenRepository.findByToken(tokenHasher.hash("unknown")))
+        .thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> authService.refreshToken(new RefreshTokenRequest("unknown")))
         .isInstanceOf(InvalidRefreshTokenException.class);
@@ -87,7 +97,7 @@ class AuthServiceTest {
 
     RefreshTokens existing = new RefreshTokens();
     existing.setUser(user);
-    existing.setToken("old-token");
+    existing.setToken(tokenHasher.hash("old-token"));
     existing.setExpiryDate(Instant.now().plus(Duration.ofDays(1)));
 
     when(userRepository.findByEmail("user@example.com")).thenReturn(Optional.of(user));
@@ -95,11 +105,13 @@ class AuthServiceTest {
     when(refreshTokenRepository.findByUserId(user.getId())).thenReturn(Optional.of(existing));
     when(refreshTokenRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-    JWTResponse response = authService.login(new LoginRequest("user@example.com", "Passw0rd!"));
+    JWTResponse response =
+        authService.login(new LoginRequest("user@example.com", "Passw0rd!"), "127.0.0.1");
 
     verify(refreshTokenRepository).save(existing);
-    assertThat(existing.getToken()).isNotEqualTo("old-token");
-    assertThat(response.refreshToken()).isEqualTo(existing.getToken());
+    assertThat(existing.getToken()).isNotEqualTo(tokenHasher.hash("old-token"));
+    // the client gets the raw token, only its hash is stored
+    assertThat(existing.getToken()).isEqualTo(tokenHasher.hash(response.refreshToken()));
     assertThat(existing.getExpiryDate()).isAfter(Instant.now().plus(Duration.ofDays(29)));
   }
 
@@ -113,12 +125,26 @@ class AuthServiceTest {
     when(userRepository.findByEmail("user@example.com")).thenReturn(Optional.of(user));
     when(passwordEncoder.matches("wrongP4ss!", "hashed")).thenReturn(false);
 
-    assertThatThrownBy(() -> authService.login(new LoginRequest("user@example.com", "wrongP4ss!")))
+    assertThatThrownBy(() ->
+            authService.login(new LoginRequest("user@example.com", "wrongP4ss!"), "127.0.0.1"))
         .isInstanceOf(InvalidCredentialsException.class);
 
     verify(passwordEncoder).matches("wrongP4ss!", "hashed");
     verify(jwtTokenService, never()).generateAccessToken(any());
     verify(refreshTokenRepository, never()).save(any());
+  }
+
+  @Test
+  void login_whenRateLimited_throwsBeforeCheckingCredentials() {
+    doThrow(new TooManyRequestsException(Duration.ofSeconds(60)))
+        .when(loginRateLimiter)
+        .checkLogin("127.0.0.1", "user@example.com");
+
+    assertThatThrownBy(
+            () -> authService.login(new LoginRequest("user@example.com", "Passw0rd!"), "127.0.0.1"))
+        .isInstanceOf(TooManyRequestsException.class);
+
+    verifyNoInteractions(userRepository, passwordEncoder, jwtTokenService, refreshTokenRepository);
   }
 
   @Test
