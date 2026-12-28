@@ -15,7 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-@SpringBootTest
+@SpringBootTest(properties = "rate-limit.login.per-ip=1000")
 @AutoConfigureMockMvc
 public class AuthControllerIT {
   @Autowired private MockMvc mockMvc;
@@ -181,5 +181,23 @@ public class AuthControllerIT {
     logout(accessToken)
         .andExpect(status().isUnauthorized())
         .andExpect(header().string("WWW-Authenticate", containsString("revoked")));
+  }
+
+  @Test
+  void login_tooManyAttempts_returns429() throws Exception {
+    String email = uniqueEmail();
+    register(email).andExpect(status().isCreated());
+    String wrongPassword = "Passw0rdButFalse!";
+
+    for (int i = 0; i < 5; i++) {
+      login(email, wrongPassword).andExpect(status().isUnauthorized());
+    }
+
+    login(email, PASSWORD)
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().exists("Retry-After"));
+    login(email.toUpperCase(), PASSWORD)
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().exists("Retry-After"));
   }
 }

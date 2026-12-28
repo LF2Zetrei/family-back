@@ -194,6 +194,17 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - `@AuthenticationPrincipal Jwt jwt` in the controller = the token already checked by Spring Security.
 - The controller depends on the interface (`UserService`), not on `UserServiceImpl`: Spring finds the implementation alone.
 
+## Rate limiting the login
+
+- The global nginx limit (10 req/s per IP) stops floods, not brute force: still ~800 000 tries a day. The login needs its own, much stricter limit.
+- Limit per IP AND per email: per IP alone, an attacker with many IPs can still target one account.
+- Token bucket (Bucket4j): each try takes a token, tokens come back over time. Empty bucket -> 429 Too Many Requests + `Retry-After` header.
+- Check the limit first in `login`, before the database and BCrypt: a blocked attacker costs nothing and learns nothing, even with the right password.
+- One bucket per key in a Caffeine `Cache`, not a `HashMap`: entries expire, the size is capped. A map that keeps every email tried = a memory leak an attacker can trigger.
+- Normalize the key (`trim().toLowerCase()`), otherwise each uppercase variant of an email gets its own bucket.
+- In memory = one instance only. With several instances, each one counts on its own -> the buckets must move to a shared store (PostgreSQL or Redis).
+- Behind nginx, `getRemoteAddr()` is nginx's IP -> `server.forward-headers-strategy=native` to read `X-Forwarded-For`. A misspelled property is ignored without any error.
+
 ## Optional
 
 - `.get()` on an empty `Optional` doesn't return `null`, it throws `NoSuchElementException` -> never `.get()` then `!= null`.
@@ -265,6 +276,7 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - Never send `ex.getMessage()` of an exception I don't own: broken JSON -> parser internals, 500 -> maybe SQL. Fixed message for the client, `log.error("...", ex)` for me (`@Slf4j`).
 - The 401 "no token" doesn't go through the advice: Spring Security answers before the controller.
 - The IDE quick fix "Create class MethodArgumentNotValidException" made a fake class in my package with the same name as Spring's -> never thrown, the handler never catches anything. If the class exists in Spring, find the import.
+- To add a header (`Retry-After`), the handler returns a `ResponseEntity<ProblemDetail>` instead of a `ProblemDetail`.
 
 ## Writing tests
 
@@ -278,6 +290,7 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - To test an annotation alone: a small record that carries it + `Validator.validate(...)`.
 - A test that stays green when I break the code on purpose protects nothing.
 - In a unit test I create the object myself with `new`: JUnit doesn't inject anything (no Spring), `@RequiredArgsConstructor` on a test class fails.
+- To change one property for a test class: `@SpringBootTest(properties = "...")`. A `src/test/resources/application.properties` would replace the whole main file. Same properties in every class = Spring reuses the same context.
 
 ## Debugging tips
 
