@@ -171,6 +171,40 @@ Dependencie to manage database. It need the source, password and name. We can cr
     - `jwt.getTokenValue()` = the whole token String (not what I blacklist).
 - Right import: `org.springframework.security.oauth2.jwt.Jwt`. Not `OAuth2ResourceServerProperties.Jwt` (that's the config properties class, no `getId()` / `getSubject()`).
 
+## JWT blacklist
+
+- Saving the `jti` at logout is not enough: the token is still accepted until someone checks the blacklist on every request.
+- The check goes in the decoder, not in a custom filter: my own `OAuth2TokenValidator<Jwt>`, added next to the default validators with `DelegatingOAuth2TokenValidator`.
+- Refused token -> `OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", ...))` -> 401 sent by Spring Security, with the reason in the `WWW-Authenticate` header (no JSON body).
+- I store the `exp` of the token with it: once expired, the token is refused anyway, so the row can be deleted.
+- Cleanup: `@EnableScheduling` once + `@Scheduled(fixedRate = ...)` on a method of a bean. A delete query needs `@Modifying` + `@Transactional`.
+- Adding a `NOT NULL` column to a table that already has rows fails -> handle the old rows in the migration (here they were useless, so `DELETE`).
+
+## Hashing the refresh tokens
+
+- A refresh token in clear text in the database = if the database leaks, anyone can log in with it for 30 days, no password needed. So the database only keeps a hash.
+- The client gets the raw token, the database keeps the hash. On `/refresh`: hash what the client sends, then search with it.
+- SHA-256, not BCrypt: BCrypt adds a random salt (same input -> different hash), so `findByToken` could never find it. And a random token can't be guessed, it doesn't need a slow hash like a password.
+- If hashing fails -> throw, never fall back to storing the raw token.
+- Catch only the exception I expect (`NoSuchAlgorithmException`), not `Exception`: otherwise another bug hides behind the wrong message.
+
+## /users/me
+
+- The user id comes from the token (`jwt.getSubject()`), never from the URL: with `/users/{id}`, changing the id in the URL = reading someone else's profile (IDOR).
+- `@AuthenticationPrincipal Jwt jwt` in the controller = the token already checked by Spring Security.
+- The controller depends on the interface (`UserService`), not on `UserServiceImpl`: Spring finds the implementation alone.
+
+## Rate limiting the login
+
+- The global nginx limit (10 req/s per IP) stops floods, not brute force: still ~800 000 tries a day. The login needs its own, much stricter limit.
+- Limit per IP AND per email: per IP alone, an attacker with many IPs can still target one account.
+- Token bucket (Bucket4j): each try takes a token, tokens come back over time. Empty bucket -> 429 Too Many Requests + `Retry-After` header.
+- Check the limit first in `login`, before the database and BCrypt: a blocked attacker costs nothing and learns nothing, even with the right password.
+- One bucket per key in a Caffeine `Cache`, not a `HashMap`: entries expire, the size is capped. A map that keeps every email tried = a memory leak an attacker can trigger.
+- Normalize the key (`trim().toLowerCase()`), otherwise each uppercase variant of an email gets its own bucket.
+- In memory = one instance only. With several instances, each one counts on its own -> the buckets must move to a shared store (PostgreSQL or Redis).
+- Behind nginx, `getRemoteAddr()` is nginx's IP -> `server.forward-headers-strategy=native` to read `X-Forwarded-For`. A misspelled property is ignored without any error.
+
 ## Optional
 
 - `.get()` on an empty `Optional` doesn't return `null`, it throws `NoSuchElementException` -> never `.get()` then `!= null`.
@@ -242,6 +276,7 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - Never send `ex.getMessage()` of an exception I don't own: broken JSON -> parser internals, 500 -> maybe SQL. Fixed message for the client, `log.error("...", ex)` for me (`@Slf4j`).
 - The 401 "no token" doesn't go through the advice: Spring Security answers before the controller.
 - The IDE quick fix "Create class MethodArgumentNotValidException" made a fake class in my package with the same name as Spring's -> never thrown, the handler never catches anything. If the class exists in Spring, find the import.
+- To add a header (`Retry-After`), the handler returns a `ResponseEntity<ProblemDetail>` instead of a `ProblemDetail`.
 
 ## Writing tests
 
@@ -250,10 +285,12 @@ Dependencie to manage database. It need the source, password and name. We can cr
 - `post(...)`, `status()`, `jsonPath(...)` come from static imports (`import static ...`).
 - The database is not reset between runs -> a unique email per test.
 - To reuse a token, the test plays the front: read the response body, `JsonPath.read(body, "$.refreshToken")`.
-- Check the body too (`jsonPath("$.detail").value(...)`, `.exists()`), not only the status.
+- Check the body too (`jsonPath("$.detail").value(...)`, `.exists()`), not only the status. When Spring Security answers (no body), check the `WWW-Authenticate` header to know which 401 it is.
 - `@ParameterizedTest` + `@ValueSource` = one test run for each value. `@NullSource` for `null`, a normal `@Test` when the value isn't a constant.
 - To test an annotation alone: a small record that carries it + `Validator.validate(...)`.
 - A test that stays green when I break the code on purpose protects nothing.
+- In a unit test I create the object myself with `new`: JUnit doesn't inject anything (no Spring), `@RequiredArgsConstructor` on a test class fails.
+- To change one property for a test class: `@SpringBootTest(properties = "...")`. A `src/test/resources/application.properties` would replace the whole main file. Same properties in every class = Spring reuses the same context.
 
 ## Debugging tips
 

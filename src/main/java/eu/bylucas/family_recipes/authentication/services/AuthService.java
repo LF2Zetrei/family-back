@@ -12,6 +12,9 @@ import eu.bylucas.family_recipes.authentication.models.RefreshTokens;
 import eu.bylucas.family_recipes.authentication.repositories.RefreshTokenRepository;
 import eu.bylucas.family_recipes.config.JwtProperties;
 import eu.bylucas.family_recipes.security.JwtTokenService;
+import eu.bylucas.family_recipes.security.JwtUtils;
+import eu.bylucas.family_recipes.security.LoginRateLimiter;
+import eu.bylucas.family_recipes.security.TokenHasher;
 import eu.bylucas.family_recipes.users.models.UserEntity;
 import eu.bylucas.family_recipes.users.repositories.UserRepository;
 import java.time.Instant;
@@ -32,6 +35,8 @@ public class AuthService {
   private final JwtTokenService jwtTokenService;
   private final RefreshTokenRepository refreshTokenRepository;
   private final JwtBlacklistService jwtBlacklistService;
+  private final TokenHasher tokenHasher;
+  private final LoginRateLimiter loginRateLimiter;
 
   @Transactional
   public MessageResponse register(RegisterRequest registerRequest) {
@@ -49,7 +54,8 @@ public class AuthService {
   }
 
   @Transactional
-  public JWTResponse login(LoginRequest loginRequest) {
+  public JWTResponse login(LoginRequest loginRequest, String ip) {
+    loginRateLimiter.checkLogin(ip, loginRequest.email());
     UserEntity user =
         userRepository
             .findByEmail(loginRequest.email())
@@ -60,16 +66,16 @@ public class AuthService {
     }
 
     String jwt = jwtTokenService.generateAccessToken(user);
-    RefreshTokens refreshTokens = createRefreshToken(user);
+    String refreshToken = createRefreshToken(user);
 
-    return new JWTResponse(jwt, user.getEmail(), refreshTokens.getToken());
+    return new JWTResponse(jwt, user.getEmail(), refreshToken);
   }
 
   @Transactional
   public JWTResponse refreshToken(RefreshTokenRequest refreshTokenRequest) {
     RefreshTokens oldtoken =
         refreshTokenRepository
-            .findByToken(refreshTokenRequest.refreshToken())
+            .findByToken(tokenHasher.hash(refreshTokenRequest.refreshToken()))
             .orElseThrow(InvalidRefreshTokenException::new);
 
     if (oldtoken.getExpiryDate().isBefore(Instant.now())) {
@@ -77,23 +83,23 @@ public class AuthService {
       throw new InvalidRefreshTokenException();
     }
 
-    RefreshTokens newRefreshToken = createRefreshToken(oldtoken.getUser());
+    String newRefreshToken = createRefreshToken(oldtoken.getUser());
 
     String newJwt = jwtTokenService.generateAccessToken(oldtoken.getUser());
 
-    return new JWTResponse(newJwt, oldtoken.getUser().getEmail(), newRefreshToken.getToken());
+    return new JWTResponse(newJwt, oldtoken.getUser().getEmail(), newRefreshToken);
   }
 
   @Transactional
   public MessageResponse logout(Jwt jwt) {
-    UUID userId = UUID.fromString(jwt.getSubject());
+    UUID userId = JwtUtils.getUserId(jwt);
     refreshTokenRepository.deleteByUserId(userId);
-    jwtBlacklistService.blacklistToken(jwt.getId(), "logout");
+    jwtBlacklistService.blacklistToken(jwt.getId(), "logout", jwt.getExpiresAt());
 
     return new MessageResponse("User logout successfully");
   }
 
-  private RefreshTokens createRefreshToken(UserEntity user) {
+  private String createRefreshToken(UserEntity user) {
     RefreshTokens refreshToken =
         refreshTokenRepository
             .findByUserId(user.getId())
@@ -103,9 +109,13 @@ public class AuthService {
               return newToken;
             });
 
-    refreshToken.setToken(UUID.randomUUID().toString());
+    String rawToken = UUID.randomUUID().toString();
+
+    refreshToken.setToken(tokenHasher.hash(rawToken));
     refreshToken.setExpiryDate(Instant.now().plus(jwtProperties.refreshTokenTtl()));
 
-    return refreshTokenRepository.save(refreshToken);
+    refreshTokenRepository.save(refreshToken);
+
+    return rawToken;
   }
 }

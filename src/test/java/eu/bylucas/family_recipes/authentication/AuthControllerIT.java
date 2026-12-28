@@ -1,9 +1,9 @@
 package eu.bylucas.family_recipes.authentication;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.jayway.jsonpath.JsonPath;
 import java.util.UUID;
@@ -15,7 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-@SpringBootTest
+@SpringBootTest(properties = "rate-limit.login.per-ip=1000")
 @AutoConfigureMockMvc
 public class AuthControllerIT {
   @Autowired private MockMvc mockMvc;
@@ -170,5 +170,34 @@ public class AuthControllerIT {
     String accessToken = JsonPath.read(body, "$.accessToken");
 
     logout(accessToken).andExpect(status().isOk()).andExpect(jsonPath("$.message").exists());
+  }
+
+  @Test
+  void logout_withRevokedToken_returns401() throws Exception {
+    String body = registerAndLogin(uniqueEmail());
+    String accessToken = JsonPath.read(body, "$.accessToken");
+    logout(accessToken).andExpect(status().isOk());
+
+    logout(accessToken)
+        .andExpect(status().isUnauthorized())
+        .andExpect(header().string("WWW-Authenticate", containsString("revoked")));
+  }
+
+  @Test
+  void login_tooManyAttempts_returns429() throws Exception {
+    String email = uniqueEmail();
+    register(email).andExpect(status().isCreated());
+    String wrongPassword = "Passw0rdButFalse!";
+
+    for (int i = 0; i < 5; i++) {
+      login(email, wrongPassword).andExpect(status().isUnauthorized());
+    }
+
+    login(email, PASSWORD)
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().exists("Retry-After"));
+    login(email.toUpperCase(), PASSWORD)
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().exists("Retry-After"));
   }
 }
