@@ -13,6 +13,7 @@ import eu.bylucas.family_recipes.authentication.repositories.RefreshTokenReposit
 import eu.bylucas.family_recipes.config.JwtProperties;
 import eu.bylucas.family_recipes.security.JwtTokenService;
 import eu.bylucas.family_recipes.security.JwtUtils;
+import eu.bylucas.family_recipes.security.LoginRateLimiter;
 import eu.bylucas.family_recipes.security.TokenHasher;
 import eu.bylucas.family_recipes.users.models.UserEntity;
 import eu.bylucas.family_recipes.users.repositories.UserRepository;
@@ -35,6 +36,7 @@ public class AuthService {
   private final RefreshTokenRepository refreshTokenRepository;
   private final JwtBlacklistService jwtBlacklistService;
   private final TokenHasher tokenHasher;
+  private final LoginRateLimiter loginRateLimiter;
 
   @Transactional
   public MessageResponse register(RegisterRequest registerRequest) {
@@ -52,7 +54,8 @@ public class AuthService {
   }
 
   @Transactional
-  public JWTResponse login(LoginRequest loginRequest) {
+  public JWTResponse login(LoginRequest loginRequest, String ip) {
+    loginRateLimiter.checkLogin(ip, loginRequest.email());
     UserEntity user =
         userRepository
             .findByEmail(loginRequest.email())

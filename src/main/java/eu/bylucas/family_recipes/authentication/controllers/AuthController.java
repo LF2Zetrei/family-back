@@ -4,6 +4,7 @@ import eu.bylucas.family_recipes.authentication.dtos.LoginRequest;
 import eu.bylucas.family_recipes.authentication.dtos.RefreshTokenRequest;
 import eu.bylucas.family_recipes.authentication.dtos.RegisterRequest;
 import eu.bylucas.family_recipes.authentication.services.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,8 +28,9 @@ public class AuthController {
   }
 
   @PostMapping("/login")
-  public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
-    return ResponseEntity.ok(authService.login(request));
+  public ResponseEntity<?> login(
+      @Valid @RequestBody LoginRequest loginRequest, HttpServletRequest httpRequest) {
+    return ResponseEntity.ok(authService.login(loginRequest, httpRequest.getRemoteAddr()));
   }
 
   @PostMapping("/refresh")
